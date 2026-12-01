@@ -137,7 +137,7 @@ main{flex:1;min-width:0;padding:30px 38px 60px}
 .sw button{width:34px;height:34px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
 .sw button.on{box-shadow:0 0 0 2px var(--ink)}
 label.f{display:block;font-size:12px;color:var(--mute);margin:0 0 5px;font-weight:600}
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;transition:.25s;z-index:50}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;transition:.25s;z-index:50;max-width:min(480px,calc(100% - 32px));width:max-content;text-align:center;line-height:1.4}
 .toast.show{transform:translateX(-50%) translateY(0)}
 .tabbar{display:none}
 [data-theme=dark]{--bg:#1C1A18;--card:#262320;--ink:#F1EBE2;--mute:#A79D90;--line:#3A3530;--soft:#2F2B27;--acc-l:#33402F;--blush-l:#3E2E2A}
@@ -250,6 +250,25 @@ html[data-theme=dark] .cm{background:#262320;color:#F1EBE2}
 html[data-theme=dark] .onb{background:#2E2925;border-color:#4A3F37;color:#F1EBE2}
 
 .tblw{overflow-x:auto;max-width:100%}.card{min-width:0}
+
+/* ⇅ Sync button: sidebar on computer, top bar on phone (core.js bicBar) */
+.bicw{position:relative;padding:0 8px 12px}
+.side{overflow-y:auto;scrollbar-width:none}.side::-webkit-scrollbar{display:none}.side>*{flex-shrink:0}
+.bicsync{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:20px;padding:6px 13px;font:600 12.5px/1.2 var(--sans);cursor:pointer;white-space:nowrap}
+.bicsync:hover{border-color:var(--acc)}
+.bicsync i{width:8px;height:8px;border-radius:50%;background:#3C9A5F;box-shadow:0 0 0 3px rgba(60,154,95,.18);flex:none}
+.bicsync i.w{background:#D39B2A;box-shadow:0 0 0 3px rgba(211,155,42,.2)}
+.bictop{display:none}
+.bichint{position:absolute;left:8px;top:calc(100% - 4px);z-index:40;background:var(--ink);color:var(--bg);font-size:12.5px;line-height:1.35;border-radius:12px;padding:9px 8px 9px 12px;display:flex;gap:6px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.18);width:max-content;max-width:240px}
+.bichint:before{content:"";position:absolute;top:-5px;left:20px;width:10px;height:10px;background:inherit;transform:rotate(45deg)}
+.bichint b{font:inherit;font-weight:700}.bichint button{border:0;background:none;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;opacity:.75}
+@media (max-width:860px){
+ .bictop{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:25;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 16px 8px}
+ .bictop .mono{width:30px;height:30px;font-size:11px}.bictop .mono svg{width:17px;height:17px}
+ .bictop>b{font:600 17px/1.1 var(--serif);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .bictop .bicw{padding:0}.bictop .bichint{left:auto;right:0;top:calc(100% + 8px)}.bictop .bichint:before{left:auto;right:24px}
+}
+@media print{.bictop,.bicw{display:none!important}}
 
 :root{--bg:#FBF6F1;--acc:#C0603F;--acc-l:#F6E1D8;--acc-d:#97452B;--blush:#C0603F;--blush-l:#F6E1D8;--gold:#C9A24D}
 .hero{background:radial-gradient(120% 140% at 85% 20%,#F6E1D8 0,transparent 55%),linear-gradient(120deg,#FDFBF8,#F6E1D8)}
@@ -561,7 +580,7 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
 
   // ---------- sync ----------
   function errMsg(e) {
-    if (e.big) return 'Too much data to sync (usually photos). Remove a few photos, then tap Sync now.';
+    if (e.big) return 'Your photos take too much space to sync. Remove a few photos (new photos are now saved smaller), then tap Sync now.';
     if (e.old) return 'Please update this browser (or iOS) to sync this data.';
     if (e.net || (typeof navigator.onLine === 'boolean' && !navigator.onLine)) return 'No connection: it will sync by itself as soon as you are back online.';
     return 'Sync paused for a moment, retrying automatically…';
@@ -615,8 +634,10 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
   };
 
   // ---------- UI ----------
-  let box;
-  function status(t) { lastMsg = t; const s = box && box.querySelector('#bic-st'); if (s) s.textContent = t }
+  let box, cdTimer = null;
+  // tells the app (header ⇅ Sync button) when sync turns on/off or its status changes
+  const notify = () => { try { dispatchEvent(new CustomEvent('bicsync', { detail: { on: !!ST, msg: lastMsg } })) } catch (e) {} };
+  function status(t) { lastMsg = t; const s = box && box.querySelector('#bic-st'); if (s) s.textContent = t; notify() }
   function css() {
     if (document.getElementById('bic-css')) return;
     const s = document.createElement('style'); s.id = 'bic-css';
@@ -626,10 +647,13 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
 #bic-sync .b{display:block;width:100%;border:0;border-radius:14px;padding:13px;font:600 15px inherit;margin-top:8px;cursor:pointer;background:#1d1a22;color:#fff}
 #bic-sync .b.g{background:#f1edf5;color:#1d1a22}#bic-sync .code{font:800 40px/1 ui-monospace,monospace;letter-spacing:8px;text-align:center;padding:16px;background:#f6f3f9;border-radius:14px;margin:6px 0 10px}
 #bic-sync input{width:100%;box-sizing:border-box;font:800 30px ui-monospace,monospace;letter-spacing:8px;text-align:center;padding:12px;border:2px solid #e4dfea;border-radius:14px}
-#bic-sync small{display:block;color:#8a8494;margin-top:12px;font-size:12.5px}#bic-st{color:#3c8a5e;font-weight:600;margin-top:10px;min-height:20px}`;
+#bic-sync small{display:block;color:#8a8494;margin-top:12px;font-size:12.5px}#bic-st{color:#3c8a5e;font-weight:600;margin-top:10px;min-height:20px}
+#bic-sync .stp{border:1.5px solid #e4dfea;border-radius:16px;padding:12px 14px;margin-top:10px}#bic-sync .stp b.k{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a8494}#bic-sync .stp span{display:block;font-size:13.5px;color:#4a4453;margin:2px 0 2px}
+#bic-sync .code{font-size:52px;letter-spacing:10px;padding:18px 8px}#bic-sync .cd{text-align:center;font-weight:700;font-size:14px;color:#1d1a22;font-variant-numeric:tabular-nums}#bic-sync .cd.x{color:#b5463a}
+@media (max-width:380px){#bic-sync .code{font-size:42px;letter-spacing:6px}}`;
     document.head.appendChild(s);
   }
-  function view(html) { box.querySelector('.p').innerHTML = html + '<div id="bic-st"></div><button class="b g" data-x="close">Close</button>' }
+  function view(html) { clearInterval(cdTimer); box.querySelector('.p').innerHTML = html + '<div id="bic-st"></div><button class="b g" data-x="close">Close</button>'; notify() }
   function ago(t) { if (!t) return 'not yet'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(t).toLocaleDateString() }
   function home() {
     if (ST) {
@@ -641,13 +665,18 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
       <button class="b" data-x="rejoin">Turn on sync for this app</button>
       <small>Your data is encrypted on this device before it is sent.</small>`);
     else view(`<h3>⇅ Sync phone & computer</h3><p>Use ${CFG.name} on your phone and your computer, with the same data. You link once: all your BestInCell apps sync.</p>
-      <button class="b" data-x="start">This is my first device</button><button class="b g" data-x="join">I have a code from my other device</button>
+      <div class="stp"><b class="k">1 · On your FIRST device</b><span>e.g. your computer: tap this to get a 6-digit code.</span><button class="b" data-x="start">This is my first device</button></div>
+      <div class="stp"><b class="k">2 · On your OTHER device</b><span>e.g. your phone: open the app, tap ⇅ Sync, then this.</span><button class="b g" data-x="join">I have a code</button></div>
       <small>No account, no email, no password. Your data is encrypted on this device before it is sent.</small>`);
   }
   async function showCode() {
     view('<h3>Link a device</h3><p>Creating your code…</p>');
-    const kb = await codeKeyBox();
-    view(`<h3>Your code</h3><p>On your other device, open any BestInCell app → Sync → “I have a code”, and type:</p><div class="code">${kb}</div><small>Valid for 10 minutes, works once. It links all your apps at once.</small>`);
+    const kb = await codeKeyBox(), end = Date.now() + 600000;
+    view(`<h3>Your code</h3><p>On your <b>other device</b> (e.g. your phone): open this app → tap <b>⇅ Sync</b> → <b>“I have a code”</b>, and type:</p><div class="code">${kb}</div><div class="cd" id="bic-cd">Expires in 10:00</div><small>Works once. It links all your BestInCell apps at once.</small>`);
+    const tick = () => { const el = box && box.querySelector('#bic-cd'); if (!el) return clearInterval(cdTimer); const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+      if (s > 0) el.textContent = 'Expires in ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      else { clearInterval(cdTimer); el.className = 'cd x'; el.innerHTML = 'Code expired · <button class="b" data-x="add" style="display:inline-block;width:auto;padding:8px 14px;margin:6px 0 0">Get a new code</button>'; const c = box.querySelector('.code'); if (c) c.style.opacity = '.3' } };
+    cdTimer = setInterval(tick, 1000);
   }
   async function codeKeyBox() {
     const G = loadG();
@@ -660,7 +689,7 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
   }
   async function act(x) {
     try {
-      if (x === 'close') return box.remove();
+      if (x === 'close') { clearInterval(cdTimer); return box.remove() }
       if (x === 'start') {
         if (CFG.beforeStart) CFG.beforeStart();
         if (!loadG()) saveG({ g: hex(crypto.getRandomValues(new Uint8Array(16))), k: b64(crypto.getRandomValues(new Uint8Array(32))) });
@@ -671,7 +700,7 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
       if (x === 'add') return showCode();
       if (x === 'now') { status('Syncing…'); fails = 0; await sync(); return }
       if (x === 'off') { await idb('readwrite', (s) => s.delete(ST.sid)); ST = { off: 1 }; saveSt(); ST = null; OFF = true; lastMsg = ''; return home() }
-      if (x === 'join') return view(`<h3>Type the code</h3><p>Shown on your other device.</p><input id="bic-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="b" data-x="link">Link</button><small>This device will take the data of your other device, for all your BestInCell apps.</small>`);
+      if (x === 'join') return view(`<h3>Type the code</h3><p>The 6 digits shown on your first device (⇅ Sync → “This is my first device”).</p><input id="bic-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="b" data-x="link">Link</button><small>This device will take the data of your other device, for all your BestInCell apps.</small>`);
       if (x === 'link') {
         const code = (box.querySelector('#bic-code').value || '').replace(/\D/g, '');
         if (code.length !== 6) return status('Type the 6 digits');
@@ -711,8 +740,9 @@ APP.P.notes=()=>notesPage('Notes & docs','Family rules, Wi-Fi, babysitter info, 
       addEventListener('storage', (e) => { if (e.key === GK) regroup() });
       addEventListener('focus', regroup);
     },
-    open() { css(); box && box.remove(); box = document.createElement('div'); box.id = 'bic-sync'; box.innerHTML = '<div class="p"></div>'; box.addEventListener('click', (e) => { const x = e.target.dataset.x; if (x) act(x); else if (e.target === box) box.remove() }); document.body.appendChild(box); home() },
+    open() { css(); clearInterval(cdTimer); box && box.remove(); box = document.createElement('div'); box.id = 'bic-sync'; box.innerHTML = '<div class="p"></div>'; box.addEventListener('click', (e) => { const x = e.target.dataset.x; if (x) act(x); else if (e.target === box) { clearInterval(cdTimer); box.remove() } }); document.body.appendChild(box); home() },
     get on() { return !!ST },
+    get state() { return { on: !!ST, msg: lastMsg, last: ST && ST.last } },
     _merge: merge,
   };
 })();
@@ -779,11 +809,12 @@ APP.arrays.forEach(k=>{if(!Array.isArray(S[k]))S[k]=[]});
 const QP=new URLSearchParams(location.search);if(QP.get('acc'))S.acc=QP.get('acc');if(QP.get('dark'))S.dark=QP.get('dark')==='1';
 if(!DEMO&&window.BICSync)BICSync.init({keys:[KEY],name:document.title,beforeStart:()=>save()});
 let page=location.hash.slice(1)||'dashboard';const F={};
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let FULLT=0;const FULLMSG='Storage is full, so this change was not saved. To free space: Settings → Export backup (to be safe), then remove a few photos.';
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){if(Date.now()-FULLT>8000){FULLT=Date.now();toast(FULLMSG,7000)}return false}}
 const money=(v,d)=>(S.cur||'$')+(+v||0).toLocaleString('en-US',{minimumFractionDigits:d?2:0,maximumFractionDigits:d?2:0});
 const pct=x=>Math.max(0,Math.min(100,Math.round(x*100)));
 const sum=(a,f)=>a.reduce((s,x)=>s+(+f(x)||0),0);
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800)}
+function toast(m,ms){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),ms||1800)}
 function head(t,sub,right=''){return `<div class="top"><div><h1>${t}</h1><p>${sub}</p></div><div class="r">${right}</div></div>`}
 const PAL=APP.pal||['#7D8F75','#D9A79A','#B89A6A','#9FB1C2','#C9B8A6','#A9B99F','#E6C7B8','#8C8378','#D8C39A','#B7A3B5','#C07A58','#DCD3C5'];
 function donut(parts,size=170,center='',lab='SPENT'){const tot=parts.reduce((a,b)=>a+b.v,0)||1;let a0=-90,s='';const r=size/2-14,c=size/2;
@@ -809,7 +840,19 @@ function renderNav(){const cnt=APP.counts?APP.counts():{};
  $('#nav').innerHTML=APP.pages.map(([k,l,i])=>`<button class="${page===k?'on':''}" data-go="${k}">${ic(i)}${l}${cnt[k]!=null?`<span class="cnt">${cnt[k]}</span>`:''}</button>`).join('');
  $('#tabbar').innerHTML=APP.pages.map(([k,l,i])=>`<button class="${page===k?'on':''}" data-go="${k}">${ic(i)}${l.split(/[ &]/)[0]}</button>`).join('');
  $('#sidecd').innerHTML=APP.side();$('#mono').innerHTML=APP.mono();$('#bn').textContent=APP.title();
- document.documentElement.dataset.acc=S.acc||'';document.documentElement.dataset.theme=S.dark?'dark':'light'}
+ document.documentElement.dataset.acc=S.acc||'';document.documentElement.dataset.theme=S.dark?'dark':'light';bicBar()}
+// ---- ⇅ Sync button always in sight: under the title in the sidebar (computer), in a top bar (phone). Never in demos ----
+function bicBar(){if(DEMO||!window.BICSync||!document.body)return;
+ if(!document.getElementById('bictop')){const b=$('.side .brand');if(b)b.insertAdjacentHTML('afterend','<div class="bicw"><button class="bicsync" data-act="sync"></button></div>');
+  document.body.insertAdjacentHTML('afterbegin','<div class="bictop" id="bictop"><div class="mono" id="bicmono"></div><b id="bicname"></b><div class="bicw"><button class="bicsync" data-act="sync"></button></div></div>')}
+ const st=BICSync.state||{on:BICSync.on},ok=st.on&&(!st.msg||/Synced/.test(st.msg));
+ document.querySelectorAll('.bicsync').forEach(x=>{x.innerHTML=st.on?`<i class="${ok?'':'w'}"></i>${ok?'Synced ✓':'Sync…'}`:'⇅ Sync';x.title=st.on?'Sync is on · tap for details':'Use it on your phone & computer'});
+ try{$('#bicmono').innerHTML=APP.mono();$('#bicname').textContent=APP.title()}catch(e){}
+ let seen='1';try{seen=localStorage.getItem(KEY+'-synchint')}catch(e){}
+ document.querySelectorAll('.bichint').forEach(h=>h.remove());
+ if(!seen&&!st.on)document.querySelectorAll('.bicw').forEach(w=>w.insertAdjacentHTML('beforeend','<div class="bichint"><span>Use it on phone &amp; computer → tap <b>⇅ Sync</b></span><button data-act="bichintx" aria-label="Dismiss">×</button></div>'))}
+const bicSeen=()=>{try{localStorage.setItem(KEY+'-synchint','1')}catch(e){}};
+addEventListener('bicsync',()=>{try{bicBar()}catch(e){}});
 function view(){return (APP.P[page]||APP.P.dashboard)()}
 function render(){renderNav();$('#main').innerHTML=view();window.scrollTo(0,0)}
 function rerender(){const y=window.scrollY;renderNav();$('#main').innerHTML=view();window.scrollTo(0,y)}
@@ -822,7 +865,8 @@ APP.P.settings=APP.P.settings||(()=>`${head('Settings','Make it yours. Everythin
  <div class="card"><h3>Install on your phone</h3><p style="color:var(--mute);margin:0;font-size:13px"><b>iPhone:</b> open in Safari → Share → “Add to Home Screen”.<br><b>Android:</b> open in Chrome → ⋮ → “Install app”.<br><b>Computer:</b> click the install icon in the address bar.</p></div></div></div>`);
 const SETF=(k,l,type='text',opts)=>`<label class="f" style="margin-top:12px">${l}</label>${opts?`<select class="fi" data-set="${k}">${opts.map(o=>`<option ${S[k]===o?'selected':''}>${o}</option>`).join('')}</select>`:`<input class="fi" ${type!=='text'?`type="${type}"`:''} data-set="${k}" value="${esc(S[k])}">`}`;
 const CORE_ACT={
- sync(){window.BICSync&&BICSync.open()},
+ sync(){bicSeen();window.BICSync&&BICSync.open();bicBar()},
+ bichintx(){bicSeen();bicBar()},
  export(){const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),l=document.createElement('a');l.href=URL.createObjectURL(b);l.download=APP.key+'-backup.json';l.click();toast('Backup saved')},
  import(){$('#imp').click()},
  demo(){if(confirm('Replace your data with the demo?')){S=APP.demo();save();render();toast('Demo loaded')}},
@@ -845,14 +889,31 @@ function boot(){
  window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(h&&h!==page){page=h;render()}});
  if(DEMO){$('#demobar').style.display='block';document.body.style.paddingTop='32px'}
  render();
+ setTimeout(shrinkOld,1500);
  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 // ---- photos (shared) ----
+// Photos live inside the app data (localStorage ~5 MB, sync ~1.9 MB), so they are kept small.
+// APP.photoOpt[c]={w,h,q,max,old}: max box (px), JPEG quality, target size (chars of the data URL), re-shrink on load above `old`.
+// APP.photoMax[c]=px still works (square box). APP.photoMsg: toast after old photos were shrunk.
+const PHO_DEF={w:720,h:720,q:.68,max:70000,old:110000};
+function phOpt(c){const p=APP.photoOpt&&APP.photoOpt[c],m=APP.photoMax&&APP.photoMax[c];return Object.assign({},PHO_DEF,m?{w:m,h:m}:{},p||{})}
+function shrinkImg(src,o){return new Promise((ok,no)=>{const im=new Image();im.onload=()=>{try{let k=Math.min(1,o.w/im.width,o.h/im.height),q=o.q,url='',n=0;const cv=document.createElement('canvas'),cx=cv.getContext('2d');
+ do{cv.width=Math.max(1,Math.round(im.width*k));cv.height=Math.max(1,Math.round(im.height*k));cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);url=cv.toDataURL('image/jpeg',q);
+  if(q>.47)q=Math.max(.45,q-.08);else k*=.85}while(url.length>o.max&&++n<8);ok(url)}catch(e){no(e)}};im.onerror=()=>no(new Error('img'));im.src=src})}
 let PH=null;
 function pickPhoto(c,id){PH={c,id};let f=document.getElementById('phin');if(!f){f=document.createElement('input');f.type='file';f.accept='image/*';f.id='phin';f.hidden=true;document.body.appendChild(f);f.addEventListener('change',onPhoto)}f.value='';f.click()}
-function onPhoto(e){const file=e.target.files[0];if(!file||!PH)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const M=(APP.photoMax&&APP.photoMax[PH.c])||720,k=Math.min(1,M/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);const url=cv.toDataURL('image/jpeg',.72);
- const setImg=v=>{if(PH.c==='_hero')S.heroImg=v;else{const it=(S[PH.c]||[]).find(x=>x.id===PH.id);if(it)it.img=v}};setImg(url);
- try{localStorage.setItem(KEY,JSON.stringify(S));toast('Photo added')}catch(err){setImg('');toast('Storage full: export a backup and remove some photos')}rerender()};im.src=r.result};r.readAsDataURL(file)}
+function onPhoto(e){const file=e.target.files[0],P=PH;if(!file||!P)return;const r=new FileReader();r.onload=()=>{shrinkImg(r.result,phOpt(P.c)).then(url=>{
+ const it=P.c==='_hero'?null:(S[P.c]||[]).find(x=>x.id===P.id),old=P.c==='_hero'?S.heroImg:it&&it.img;const setImg=v=>{if(P.c==='_hero')S.heroImg=v;else if(it)it.img=v};setImg(url);
+ try{localStorage.setItem(KEY,JSON.stringify(S));toast('Photo added')}catch(err){setImg(old||'');FULLT=Date.now();toast('Storage is full, so this photo was not added. To free space: Settings → Export backup (to be safe), then remove a few photos.',7000)}rerender()}).catch(()=>toast('This image could not be read. Try a JPG or PNG photo.',4000))};r.readAsDataURL(file)}
+// Old photos saved before 1 Dec 2026 were big: shrink them once, quietly, on load.
+let SHR=0;
+async function shrinkOld(){if(SHR||!S)return;SHR=1;const jobs=[],big=(v,c)=>typeof v==='string'&&v.startsWith('data:image')&&v.length>phOpt(c).old;
+ if(big(S.heroImg,'_hero'))jobs.push(['_hero',S,'heroImg']);
+ Object.keys(S).forEach(c=>{if(Array.isArray(S[c]))S[c].forEach(x=>{if(x&&typeof x==='object'&&big(x.img,c))jobs.push([c,x,'img'])})});
+ if(!jobs.length)return;let n=0;const S0=S;
+ for(const [c,o,f] of jobs){try{const v=o[f],u=await shrinkImg(v,phOpt(c));if(o[f]===v&&u.length<v.length){o[f]=u;n++}}catch(e){}}
+ if(n&&S===S0&&save())toast(APP.photoMsg||'Photos optimized to save space',3000)}
 function thumb(c,x,sz){return x.img?`<img class="th" src="${x.img}" style="width:${sz}px;height:${sz}px" data-act="photo" data-c="${c}" data-id="${x.id}" alt="">`:`<button class="th add" style="width:${sz}px;height:${sz}px" data-act="photo" data-c="${c}" data-id="${x.id}" title="Add photo">${ic('cam',16)}</button>`}
 function cover(c,x,k){return `<div class="cover" data-act="photo" data-c="${c}" data-id="${x.id}">${x.img?`<img src="${x.img}" alt="">`:`<div class="photo" style="min-height:0;height:100%;border-radius:0">${APP.art.small(k)}</div><span class="tap">${ic('cam',14)} Add photo</span>`}</div>`}
 function heroArt(){return S.heroImg?`<img class="heroimg" src="${S.heroImg}" alt="">`:`<div class="art">${APP.art.hero()}</div>`}
@@ -874,8 +935,8 @@ function tablePage(o){let rows=S[o.c];if(o.filter){const v=fv(o.c+'f','all');if(
  ${o.side?`<div class="grid g21"><div class="card">${ft}${tbl}</div><div class="grid" style="align-content:start">${o.side}</div></div>`:`<div class="card">${ft}${tbl}</div>`}`}
 function gridTracker(o){const t=new Date(),y=t.getFullYear(),m=t.getMonth(),nd=new Date(y,m+1,0).getDate(),pre=`${y}-${String(m+1).padStart(2,'0')}-`;
  const streak=x=>{let s=0;for(let d=t.getDate();d>0;d--){if(x.log&&x.log[pre+String(d).padStart(2,'0')])s++;else if(d!==t.getDate())break}return s};
- return `<div class="card"><h3>${o.t}<span class="x">${t.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</span></h3><div class="tblw"><table class="tbl" style="font-size:12px"><tr><th>${o.label||'Item'}</th>${[...Array(nd)].map((_,i)=>`<th style="text-align:center;padding:4px 0;font-size:10px;letter-spacing:0">${i+1}</th>`).join('')}<th class="num">🔥</th></tr>
- ${S[o.c].map(x=>`<tr><td style="min-width:110px;width:150px">${inp(o.c,x,o.f||'name',{st:'font-weight:600'})}</td>${[...Array(nd)].map((_,i)=>{const k=pre+String(i+1).padStart(2,'0'),on=x.log&&x.log[k];return `<td style="padding:1px;text-align:center"><button data-act="tick" data-c="${o.c}" data-id="${x.id}" data-k="${k}" style="width:100%;max-width:22px;min-width:12px;aspect-ratio:1;height:auto;border-radius:5px;border:1px solid var(--line);background:${on?(x.col||'var(--acc)'):'transparent'};cursor:pointer;padding:0;display:block;margin:0 auto"></button></td>`}).join('')}<td class="num"><b>${streak(x)}</b></td></tr>`).join('')}</table></div></div>`}
+ return `<div class="card"><h3>${o.t}<span class="x">${t.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</span></h3><div class="tblw"><table class="tbl" style="font-size:12px"><tr><th>${o.label||'Item'}</th>${[...Array(nd)].map((_,i)=>`<th style="text-align:center;padding:4px 0;font-size:10px;letter-spacing:0">${i+1}</th>`).join('')}<th class="num">🔥</th><th></th></tr>
+ ${S[o.c].map(x=>`<tr><td style="min-width:110px;width:150px">${inp(o.c,x,o.f||'name',{st:'font-weight:600'})}</td>${[...Array(nd)].map((_,i)=>{const k=pre+String(i+1).padStart(2,'0'),on=x.log&&x.log[k];return `<td style="padding:1px;text-align:center"><button data-act="tick" data-c="${o.c}" data-id="${x.id}" data-k="${k}" style="width:100%;max-width:22px;min-width:12px;aspect-ratio:1;height:auto;border-radius:5px;border:1px solid var(--line);background:${on?(x.col||'var(--acc)'):'transparent'};cursor:pointer;padding:0;display:block;margin:0 auto"></button></td>`}).join('')}<td class="num"><b>${streak(x)}</b></td><td>${del(o.c,x)}</td></tr>`).join('')}</table></div></div>`}
 function logDemo(days,p){const t=new Date(),y=t.getFullYear(),m=t.getMonth(),o={};for(let d=1;d<=Math.min(days,t.getDate());d++)if(Math.random()<p)o[`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`]=1;return o}
 Object.assign(CORE_ACT,{addrow:t=>{const c=t.dataset.c;S[c].unshift(Object.assign(JSON.parse(JSON.stringify(((APP.defaults||{})[c])||{})),{id:uid()}));save();rerender()},
  tick:t=>{const it=S[t.dataset.c].find(x=>x.id===t.dataset.id);it.log=it.log||{};if(it.log[t.dataset.k])delete it.log[t.dataset.k];else it.log[t.dataset.k]=1;save();rerender()}});
@@ -1130,8 +1191,11 @@ Object.assign(CORE_ACT,{xrvgo:()=>{XRV.v.done=1;xrvSave();setTimeout(rerender,30
 const XA=[];X.alert=fn=>XA.push(fn);
 function xAlerts(){const L=[];XA.forEach(f=>{try{(f()||[]).forEach(x=>L.push(x))}catch(e){}});return L.length?`<div class="card" style="margin-bottom:16px;border-left:5px solid var(--acc)"><h3>🔔 Heads up<span class="x">${L.length}</span></h3><div class="list">${L.slice(0,6).map(x=>`<div class="it">${x}</div>`).join("")}</div></div>`:""}
 const xDaysTo=d=>d?Math.round((new Date(d+"T12:00")-new Date(xToday()+"T12:00"))/864e5):null;
+// ---- discreet bundle link at the bottom of Settings (no popup). Set APP.noBundle=1 to hide it ----
+const XBUNDLE='https://www.etsy.com/listing/4597566869';
+const xBundle=()=>APP.noBundle?'':`<div class="xbundle" style="margin-top:16px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mute)"><span style="flex:1;min-width:200px">This planner is part of the BestInCell collection: budget, meals, home, family, holidays and more.</span><a href="${XBUNDLE}" target="_blank" rel="noopener" style="color:var(--acc-d,var(--acc));font-weight:700;white-space:nowrap">Get all 22 apps ↗</a></div>`;
 const _xview=view;
-view=function(){if(!Array.isArray(S.favq))S.favq=[];if(!Array.isArray(S.tlog))S.tlog=[];if(!S.water||typeof S.water!=="object"||Array.isArray(S.water))S.water={};const h=_xview();xBadgeCheck();if(page!=='dashboard'||S.focus)return h;const q=xQuoteCard(),b=xBadgeMini(),al=xAlerts();if(!q&&!b&&!al&&!XDC.length)return h;
+view=function(){if(!Array.isArray(S.favq))S.favq=[];if(!Array.isArray(S.tlog))S.tlog=[];if(!S.water||typeof S.water!=="object"||Array.isArray(S.water))S.water={};const h=_xview();xBadgeCheck();if(page==='settings')return h+xBundle();if(page!=='dashboard'||S.focus)return h;const q=xQuoteCard(),b=xBadgeMini(),al=xAlerts();if(!q&&!b&&!al&&!XDC.length)return h;
  const dx=XDC.map(f=>{try{return f()}catch(e){return ""}}).join("");const row=al+dx+(q||b?`<div class="grid ${q&&b?'g21':''}" style="margin-bottom:16px">${q}${b}</div>`:''),mk='<div style="height:16px"></div>',i=h.indexOf(mk);if(X.dashEnd)return h.replace(/(<div style="margin-top:16px"><div class="card"><h3>🧠 Brain dump)/,`<div style="margin-top:16px">${row}</div>$1`);return i>=0?h.slice(0,i+mk.length)+row+h.slice(i+mk.length):row+h};
 
 // ===== FAMILY PRO: today · calendar (week/person/month/recurring) · meals & groceries · chores & routines · money · family · home · plans · data =====
